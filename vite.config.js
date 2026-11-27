@@ -15,7 +15,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: resolve(import.meta.dirname, 'src/index.html'),
-        painel: resolve(import.meta.dirname, 'src/painel.html'),
+        sistema: resolve(import.meta.dirname, 'src/sistema/index.html'),
       },
     },
   },

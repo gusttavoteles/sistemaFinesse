@@ -57,6 +57,8 @@ Copie `.env.example` para `.env.local` e informe somente a URL do projeto e a ch
 
 O fluxo de recuperação de senha usa `VITE_AUTH_REDIRECT_URL`. O valor padrão é `https://gusttavoteles.github.io/sistemaFinesse/`, evitando que o link enviado por e-mail aponte para `localhost`. Se o sistema for publicado em outro endereço, atualize essa variável e inclua o endereço na lista de Redirect URLs do Supabase.
 
+**Domínio e rotas (26/11/2026):** o site é publicado em `https://finessejoiass.com.br/` (arquivo `CNAME`) e o sistema interno em `https://finessejoiass.com.br/sistema/`. O endereço antigo `/painel.html` é só um redirecionamento para `/sistema/`, que preserva `?` e `#` para que links de e-mail de login e recuperação de senha antigos continuem funcionando. O domínio novo precisa estar na lista de origens (CORS) da função `public-catalog` e, quando a variável `VITE_AUTH_REDIRECT_URL` passar a apontar para `/sistema/`, na lista de Redirect URLs do Supabase Auth.
+
 Se houver muitas solicitações seguidas, o provedor de autenticação pode aplicar um limite temporário de envio. Nesse caso, aguarde alguns minutos antes de solicitar outro e-mail.
 
 O comando `npm run build` gera `dist/` e também copia o `index.html` compilado e os assets para a raiz do repositório. Assim, o GitHub Pages configurado para publicar o ramo `main` pela raiz consegue localizar a entrada estática da aplicação.
