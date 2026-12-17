@@ -37,3 +37,12 @@ body{background:#0d0c0a;color:#f3ede2}
 .contact-note{color:#a79f90}
 .store-footer{background:#000;color:#cfc7b8;border-top:1px solid var(--line)}.store-footer>span{color:#8d8678}.footer-brand small{color:#8d8678}
 @media(max-width:700px){.store-nav{background:#0d0c0a;box-shadow:0 14px 18px rgba(0,0,0,.6);border-bottom:1px solid var(--line)}.store-menu-toggle{color:#f3ede2}}
+
+/* ===== Cabeçalho: logo à esquerda, FINESSE centralizado ===== */
+.store-header{display:grid;grid-template-columns:1fr auto 1fr;gap:24px;height:96px}
+.store-brand{justify-self:start}
+.brand-logo{display:block;height:58px;width:auto}
+.store-title{font:400 clamp(24px,2.6vw,34px)/1 var(--display);letter-spacing:.42em;padding-left:.42em;color:#f3ede2;text-align:center;white-space:nowrap}
+.store-nav{justify-self:end}
+@media(max-width:1000px){.store-title{letter-spacing:.28em;padding-left:.28em}.store-nav{gap:20px}}
+@media(max-width:700px){.store-header{grid-template-columns:auto 1fr auto;gap:10px;height:74px}.brand-logo{height:40px}.store-title{font-size:19px;letter-spacing:.24em;padding-left:.24em}.store-menu-toggle{justify-self:end}}

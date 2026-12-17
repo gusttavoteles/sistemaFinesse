@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import logoUrl from '../assets/finesse-logo-loja.png'
 
 const WHATSAPP_NUMBER = '5562982593182'
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
@@ -75,7 +76,8 @@ export default function Storefront() {
     <div className="storefront">
       <div className="store-topline"><span>PRATA 925 · FEITO PARA ACOMPANHAR VOCÊ</span><a href={whatsappUrl()} target="_blank" rel="noreferrer">Atendimento pelo WhatsApp <ArrowIcon /></a></div>
       <header className="store-header">
-        <a className="store-brand" href="#inicio" aria-label="Finesse Joias, início"><span className="brand-mark">F</span><span>finesse<small>JOIAS · PRATA 925</small></span></a>
+        <a className="store-brand" href="#inicio" aria-label="Finesse Joias, início"><img className="brand-logo" src={logoUrl} alt="Finesse — Joias em prata 925" /></a>
+        <span className="store-title" aria-hidden="true">FINESSE</span>
         <button className="store-menu-toggle" aria-expanded={menuOpen} aria-label={menuOpen ? 'Fechar menu' : 'Abrir menu'} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? 'Fechar' : 'Menu'}</button>
         <nav className={menuOpen ? 'store-nav is-open' : 'store-nav'} aria-label="Navegação principal">
           <a href="#colecao" onClick={() => setMenuOpen(false)}>Coleção</a><a href="#essencia" onClick={() => setMenuOpen(false)}>Nossa essência</a>
