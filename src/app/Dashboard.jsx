@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import logo from '../assets/finesse-logo.png'
 import { date, initials, money } from '../lib/format'
@@ -26,6 +26,13 @@ const navigation = [
   { id: 'finance', label: 'Financeiro', icon: '◷' },
   { id: 'content', label: 'Conteúdo', icon: '✦' },
 ]
+
+// Data em que o sistema começou a ser usado (primeira migration do banco).
+const SYSTEM_START_DATE = '2026-09-18'
+
+function yearEndKey() {
+  return `${new Date().getFullYear()}-12-31`
+}
 
 function emptyMetrics() {
   return { products: null, customers: null, orders: null, receivables: null, balance: null }
@@ -65,7 +72,10 @@ export function Dashboard({ session }) {
   const [projectionMonth, setProjectionMonth] = useState(monthKey(new Date()))
   const [projectionRows, setProjectionRows] = useState([])
   const [goalSummary, setGoalSummary] = useState(null)
-  const [goalForm, setGoalForm] = useState({ start_date: localDateKey(), end_date: localDateKey(new Date(Date.now() + 30 * 86400000)), target_amount: '' })
+  const [goalForm, setGoalForm] = useState({ start_date: SYSTEM_START_DATE, end_date: yearEndKey(), target_amount: '' })
+  const [goalLoadError, setGoalLoadError] = useState(false)
+  const [systemStart, setSystemStart] = useState(SYSTEM_START_DATE)
+  const goalFormDirtyRef = useRef(false)
   const [goalSaving, setGoalSaving] = useState(false)
   const [goalError, setGoalError] = useState('')
   const [showReleaseNotes, setShowReleaseNotes] = useState(false)
@@ -82,18 +92,30 @@ export function Dashboard({ session }) {
       const currentVersion = ++version
       setLoading(true); setError('')
       try {
-        const [summary, profile, projection, goal] = await Promise.all([
+        // A meta é carregada à parte: se ela falhar, o restante da visão geral continua funcionando.
+        const goalRequest = supabase.rpc('sales_goal_summary').then((result) => result, () => ({ error: true, data: null }))
+        const firstOrderRequest = supabase.from('pedidos').select('created_at').order('created_at', { ascending: true }).limit(1).then((result) => result, () => ({ error: true, data: null }))
+        const [summary, profile, projection, goal, firstOrder] = await Promise.all([
           supabase.rpc('dashboard_summary'),
           supabase.from('perfis').select('full_name').eq('id', session.user.id).maybeSingle(),
           supabase.from('resumo_parcelas_recebiveis').select('due_date,amount,paid_amount,effective_status').in('effective_status', ['pending', 'partially_paid', 'overdue']),
-          supabase.rpc('sales_goal_summary'),
+          goalRequest,
+          firstOrderRequest,
         ])
         if (!mounted || currentVersion !== version) return
-        if (summary.error || profile.error || projection.error || goal.error || !summary.data || !goal.data) throw summary.error || profile.error || projection.error || goal.error || new Error('Dados indisponíveis')
+        if (summary.error || profile.error || projection.error || !summary.data) throw summary.error || profile.error || projection.error || new Error('Dados indisponíveis')
         setMetrics(summary.data)
         setProjectionRows(projection.data ?? [])
-        setGoalSummary(goal.data)
-        if (goal.data.goal) setGoalForm({ start_date: goal.data.goal.start_date, end_date: goal.data.goal.end_date, target_amount: String(goal.data.goal.target_amount) })
+        const firstOrderDate = firstOrder.data?.[0]?.created_at ? localDateKey(new Date(firstOrder.data[0].created_at)) : null
+        const start = firstOrderDate && firstOrderDate < SYSTEM_START_DATE ? firstOrderDate : SYSTEM_START_DATE
+        setSystemStart(start)
+        if (goal.error || !goal.data) { setGoalLoadError(true); setGoalSummary(null) }
+        else {
+          setGoalLoadError(false)
+          setGoalSummary(goal.data)
+          if (goal.data.goal) setGoalForm((current) => goalFormDirtyRef.current ? current : { start_date: goal.data.goal.start_date, end_date: goal.data.goal.end_date, target_amount: String(goal.data.goal.target_amount) })
+          else setGoalForm((current) => goalFormDirtyRef.current ? current : { ...current, start_date: start })
+        }
         if (profile.data?.full_name) setProfileName(profile.data.full_name)
       } catch {
         if (mounted && currentVersion === version) {
@@ -131,6 +153,11 @@ export function Dashboard({ session }) {
     await supabase.auth.signOut()
   }
 
+  function editGoalForm(updater) {
+    goalFormDirtyRef.current = true
+    setGoalForm(updater)
+  }
+
   async function saveGoal(event) {
     event.preventDefault()
     setGoalSaving(true); setGoalError('')
@@ -142,6 +169,7 @@ export function Dashboard({ session }) {
         p_request_id: crypto.randomUUID(),
       })
       if (saveError) throw saveError
+      goalFormDirtyRef.current = false
       setRefresh((value) => value + 1)
     } catch (saveError) {
       setGoalError(saveError.message || 'Não foi possível salvar a meta. Confira as datas e o valor informado.')
@@ -190,14 +218,15 @@ export function Dashboard({ session }) {
         <div className="breadcrumb"><span>Finesse Silver</span><b>/</b><strong>{navigation.find((item) => item.id === active)?.label}</strong></div>
         <div className="topbar-actions"><time>{date.format(new Date())}</time><span className="topbar-divider" /><button className="icon-button" aria-label="Abrir avisos de aniversários" title="Avisos de aniversários" onClick={() => selectPage('birthdays')}>♢<i /></button><button className="top-avatar">{initials(profileName)}</button></div>
       </header>
-      {active === 'dashboard' ? <DashboardHome greeting={greeting} profileName={profileName} metrics={metrics} loading={loading} error={error} setActive={selectPage} onRefresh={() => setRefresh((value) => value + 1)} projectionMonth={projectionMonth} setProjectionMonth={setProjectionMonth} projectionCards={projectionCards} goalSummary={goalSummary} goalForm={goalForm} setGoalForm={setGoalForm} goalSaving={goalSaving} goalError={goalError} onSaveGoal={saveGoal} /> : active === 'customers' ? <CustomersPage /> : active === 'birthdays' ? <BirthdaysPage /> : active === 'profit' ? <EstimatedProfitPage /> : active === 'winback' ? <WinbackPage /> : active === 'receivables' ? <ReceivablesPage orderId={orderFilter} onClearOrder={() => setOrderFilter(null)} /> : active === 'inventory' ? <ProductsPage /> : active === 'orders' ? <OrdersPage onOpenReceivables={(id) => { setOrderFilter(id); setActive('receivables') }} /> : active === 'finance' ? <FinancePage /> : active === 'content' ? <ContentPage session={session} /> : <ComingSoon title={navigation.find((item) => item.id === active)?.label} />}
+      {active === 'dashboard' ? <DashboardHome greeting={greeting} profileName={profileName} metrics={metrics} loading={loading} error={error} setActive={selectPage} onRefresh={() => setRefresh((value) => value + 1)} projectionMonth={projectionMonth} setProjectionMonth={setProjectionMonth} projectionCards={projectionCards} goalSummary={goalSummary} goalLoadError={goalLoadError} systemStart={systemStart} goalForm={goalForm} setGoalForm={editGoalForm} goalSaving={goalSaving} goalError={goalError} onSaveGoal={saveGoal} /> : active === 'customers' ? <CustomersPage /> : active === 'birthdays' ? <BirthdaysPage /> : active === 'profit' ? <EstimatedProfitPage /> : active === 'winback' ? <WinbackPage /> : active === 'receivables' ? <ReceivablesPage orderId={orderFilter} onClearOrder={() => setOrderFilter(null)} /> : active === 'inventory' ? <ProductsPage /> : active === 'orders' ? <OrdersPage onOpenReceivables={(id) => { setOrderFilter(id); setActive('receivables') }} /> : active === 'finance' ? <FinancePage /> : active === 'content' ? <ContentPage session={session} /> : <ComingSoon title={navigation.find((item) => item.id === active)?.label} />}
     </main>
     {showReleaseNotes && <div className="release-backdrop"><section className="release-dialog" role="dialog" aria-modal="true" aria-labelledby="release-title"><span className="eyebrow">Atualização Finesse Silver · versão 1.1.0</span><h2 id="release-title">Novidades para sua loja</h2><p className="release-intro">Esta versão traz ferramentas para acompanhar clientes e entender melhor o resultado das vendas.</p><ul><li><strong>Avisos de aniversário:</strong> cadastre a data da cliente e encontre os próximos aniversários com uma mensagem pronta oferecendo 10% de desconto.</li><li><strong>Lucro estimado:</strong> consulte peças vendidas, valor líquido, custo preservado no pedido e estimativa após R$ 3,00 de custo operacional por unidade.</li><li><strong>Preço sugerido:</strong> o cadastro da peça exibe uma sugestão com a regra de preço Finesse, sem mudar o valor informado automaticamente.</li></ul><small>As mensagens continuam manuais e precisam ser revisadas e enviadas por você no WhatsApp.</small><button className="primary-button" onClick={dismissReleaseNotes}>Não mostrar novamente</button></section></div>}
   </div>
 }
 
-function DashboardHome({ greeting, profileName, metrics, loading, error, setActive, onRefresh, projectionMonth, setProjectionMonth, projectionCards, goalSummary, goalForm, setGoalForm, goalSaving, goalError, onSaveGoal }) {
+function DashboardHome({ greeting, profileName, metrics, loading, error, setActive, onRefresh, projectionMonth, setProjectionMonth, projectionCards, goalSummary, goalLoadError, systemStart, goalForm, setGoalForm, goalSaving, goalError, onSaveGoal }) {
   const available = !loading && !error
+  const fullDate = (value) => new Intl.DateTimeFormat('pt-BR').format(new Date(`${value}T12:00:00`))
   const shortDate = (value) => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' }).format(new Date(`${value}T12:00:00`))
   const empty = (message) => <div className="loading-row">{loading ? 'Carregando…' : error ? 'Dados indisponíveis. Tente atualizar.' : message}</div>
   return <div className="page-content">
@@ -221,14 +250,23 @@ function DashboardHome({ greeting, profileName, metrics, loading, error, setActi
           <label>Data inicial<input type="date" required value={goalForm.start_date} onChange={(event) => setGoalForm((current) => ({ ...current, start_date: event.target.value }))} /></label>
           <label>Data final<input type="date" required value={goalForm.end_date} onChange={(event) => setGoalForm((current) => ({ ...current, end_date: event.target.value }))} /></label>
           <label>Valor da meta<input type="number" min="0.01" step="0.01" required placeholder="Ex.: 10000,00" value={goalForm.target_amount} onChange={(event) => setGoalForm((current) => ({ ...current, target_amount: event.target.value }))} /></label>
+          <button className="secondary-button goal-since-start" type="button" onClick={() => setGoalForm((current) => ({ ...current, start_date: systemStart }))}>Desde o início do sistema ({fullDate(systemStart)})</button>
           <button className="primary-button" type="submit" disabled={goalSaving || loading}>{goalSaving ? 'Salvando…' : goalSummary?.goal ? 'Atualizar meta' : 'Definir meta'}</button>
         </form>
-        {goalSummary?.goal ? <div className="goal-progress" aria-label="Progresso da meta">
-          <div className="goal-progress-top"><span>Progresso</span><strong>{Number(goalSummary.progress_percent || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</strong></div>
-          <div className="goal-progress-track"><span style={{ width: `${Math.min(100, Math.max(0, Number(goalSummary.progress_percent || 0)))}%` }} /></div>
-          <div className="goal-values"><div><strong>{money(goalSummary.paid_amount)}</strong><small>já recebido em {goalSummary.paid_orders} {Number(goalSummary.paid_orders) === 1 ? 'pedido pago' : 'pedidos pagos'}</small></div><div><strong>{money(goalSummary.remaining_amount)}</strong><small>restante para atingir a meta</small></div></div>
-          <small className="goal-period">Período: {shortDate(goalSummary.goal.start_date)} até {shortDate(goalSummary.goal.end_date)}</small>
-        </div> : <div className="goal-empty"><span className="empty-icon">✦</span><strong>Defina um objetivo para acompanhar as vendas pagas.</strong><small>O progresso será atualizado quando um pedido mudar para quitado.</small></div>}
+        {goalLoadError ? <div className="goal-empty" role="status"><span className="empty-icon">!</span><strong>Não foi possível carregar o progresso da meta.</strong><small>O restante da visão geral continua disponível. Clique em Atualizar para tentar novamente.</small></div> : goalSummary?.goal ? (() => {
+          const target = Number(goalSummary.goal.target_amount || 0)
+          const paid = Number(goalSummary.paid_amount || 0)
+          const percent = target > 0 ? (paid / target) * 100 : 0
+          const reached = target > 0 && paid >= target
+          const surplus = Math.max(paid - target, 0)
+          return <div className={reached ? 'goal-progress goal-reached' : 'goal-progress'} aria-label="Progresso da meta">
+            <div className="goal-progress-top"><span>Progresso</span><strong>{percent.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</strong></div>
+            <div className="goal-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.min(100, Math.round(percent))}><span style={{ width: `${Math.min(100, Math.max(0, percent))}%` }} /></div>
+            {reached && <div className="goal-congrats" role="status"><strong>🎉 Parabéns! Meta batida!</strong><span>{surplus > 0 ? `Vocês passaram da meta em ${money(surplus)}. Continue assim!` : 'Vocês alcançaram exatamente o valor da meta.'}</span></div>}
+            <div className="goal-values"><div><strong>{money(paid)}</strong><small>{reached ? 'total vendido' : 'já recebido'} em {goalSummary.paid_orders} {Number(goalSummary.paid_orders) === 1 ? 'pedido pago' : 'pedidos pagos'}</small></div><div><strong>{reached ? money(target) : money(goalSummary.remaining_amount)}</strong><small>{reached ? 'valor da meta' : 'restante para atingir a meta'}</small></div></div>
+            <small className="goal-period">Período: {fullDate(goalSummary.goal.start_date)} até {fullDate(goalSummary.goal.end_date)}</small>
+          </div>
+        })() : <div className="goal-empty"><span className="empty-icon">✦</span><strong>Defina um objetivo para acompanhar as vendas pagas.</strong><small>O progresso será atualizado quando um pedido mudar para quitado.</small></div>}
       </div>
     </section>
     <section className="dashboard-grid">

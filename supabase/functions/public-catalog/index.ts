@@ -64,12 +64,14 @@ Deno.serve(async (request) => {
     const stockByProduct = new Map((stockResult.data || []).map((row) => [row.id, Number(row.current_stock || 0)]))
     const categoryById = new Map((categoriesResult.data || []).map((row) => [row.id, row.name]))
     const products = productsResult.data || []
-    const coverPaths = products.map((product) => {
+    // Todas as fotos de cada produto (capa primeiro) para a janela de detalhes da vitrine.
+    const pathsByProduct = products.map((product) => {
       const images = [...(product.imagens_produtos || [])].sort((a, b) =>
         Number(b.is_cover) - Number(a.is_cover) || Number(a.sort_order || 0) - Number(b.sort_order || 0))
-      return images[0]?.storage_path || null
+      return images.map((image) => image.storage_path).filter(Boolean).slice(0, 8)
     })
-    const uniquePaths = [...new Set(coverPaths.filter(Boolean))]
+    const coverPaths = pathsByProduct.map((paths) => paths[0] || null)
+    const uniquePaths = [...new Set(pathsByProduct.flat())]
     const signedResult = uniquePaths.length
       ? await admin.storage.from('product-images').createSignedUrls(uniquePaths, 3600)
       : { data: [], error: null }
@@ -93,6 +95,7 @@ Deno.serve(async (request) => {
         price: promotional != null && promotional > 0 ? promotional : sale,
         currentStock: stockByProduct.get(product.id) || 0,
         imageUrl: coverPaths[index] ? urlByPath.get(coverPaths[index]) || null : null,
+        images: pathsByProduct[index].map((path) => urlByPath.get(path)).filter(Boolean),
       }
     })
 

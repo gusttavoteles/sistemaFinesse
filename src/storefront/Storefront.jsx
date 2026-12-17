@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import logoUrl from '../assets/finesse-logo-loja.png'
 
 const WHATSAPP_NUMBER = '5562982593182'
@@ -23,6 +23,101 @@ function ArrowIcon() {
   return <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3.5 10h12m-5-5 5 5-5 5" /></svg>
 }
 
+
+function CloseIcon() {
+  return <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m4.5 4.5 11 11m0-11-11 11" /></svg>
+}
+
+function ChevronIcon({ direction }) {
+  return <svg aria-hidden="true" viewBox="0 0 20 20"><path d={direction === 'left' ? 'm12.5 4-6 6 6 6' : 'm7.5 4 6 6-6 6'} /></svg>
+}
+
+function WhatsappIcon() {
+  return <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3.2a8.7 8.7 0 0 0-7.5 13.1L3.2 20.8l4.6-1.2A8.7 8.7 0 1 0 12 3.2Zm0 1.6a7.1 7.1 0 1 1-3.7 13.2l-.3-.2-2.4.6.7-2.3-.2-.3A7.1 7.1 0 0 1 12 4.8Zm-2.6 3.4c-.2 0-.4.1-.6.3-.2.3-.8.8-.8 2s.9 2.3 1 2.5c.1.2 1.7 2.7 4.2 3.7 2 .8 2.5.6 2.9.6.5-.1 1.4-.6 1.6-1.2.2-.6.2-1.1.1-1.2l-.4-.2-1.4-.7c-.2-.1-.4-.1-.5.1l-.6.8c-.1.2-.3.2-.5.1-.9-.4-1.7-.9-2.4-1.9-.2-.3 0-.3.2-.6l.3-.4c.1-.1.1-.3 0-.4l-.7-1.6c-.1-.3-.3-.3-.4-.3Z" /></svg>
+}
+
+/* Janela de detalhes: fotos, descrição e pedido pelo WhatsApp */
+function ProductModal({ product, onClose }) {
+  const photos = useMemo(() => {
+    const list = Array.isArray(product.images) && product.images.length ? product.images : [product.imageUrl].filter(Boolean)
+    return [...new Set(list)]
+  }, [product])
+  const [index, setIndex] = useState(0)
+  const [failed, setFailed] = useState({})
+  const dialogRef = useRef(null)
+  const closeRef = useRef(null)
+  const touchStart = useRef(null)
+  const count = photos.length
+  const go = useCallback((step) => setIndex((current) => (current + step + count) % Math.max(count, 1)), [count])
+  const available = product.currentStock > 0
+
+  useEffect(() => {
+    const previouslyFocused = document.activeElement
+    const scrollY = window.scrollY
+    document.body.classList.add('modal-open')
+    closeRef.current?.focus()
+    function onKey(event) {
+      if (event.key === 'Escape') { event.preventDefault(); onClose() }
+      else if (event.key === 'ArrowLeft' && count > 1) go(-1)
+      else if (event.key === 'ArrowRight' && count > 1) go(1)
+      else if (event.key === 'Tab' && dialogRef.current) {
+        const focusable = [...dialogRef.current.querySelectorAll('a[href],button:not([disabled])')]
+        if (!focusable.length) return
+        const first = focusable[0], last = focusable[focusable.length - 1]
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.classList.remove('modal-open')
+      window.scrollTo(0, scrollY)
+      if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus()
+    }
+  }, [onClose, go, count])
+
+  function onTouchStart(event) { touchStart.current = event.touches[0].clientX }
+  function onTouchEnd(event) {
+    if (touchStart.current == null || count < 2) return
+    const delta = event.changedTouches[0].clientX - touchStart.current
+    touchStart.current = null
+    if (Math.abs(delta) > 45) go(delta < 0 ? 1 : -1)
+  }
+
+  const current = photos[index]
+  const material = [...new Set([product.material, product.purity ? `Prata ${product.purity}` : 'Prata 925'].filter(Boolean))].join(' · ')
+  return (
+    <div className="product-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+      <div className="product-modal" role="dialog" aria-modal="true" aria-labelledby="product-modal-title" ref={dialogRef}>
+        <button className="modal-close" type="button" ref={closeRef} onClick={onClose} aria-label="Fechar janela"><CloseIcon /></button>
+        <div className="modal-gallery">
+          <div className="modal-stage" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+            {current && !failed[current] ? <img key={current} src={current} alt={`${product.name} — foto ${index + 1} de ${count}`} onError={() => setFailed((state) => ({ ...state, [current]: true }))} /> : <div className="product-image-fallback"><span>F</span><small>FINESSE · 925</small></div>}
+            {count > 1 && <>
+              <button className="modal-arrow prev" type="button" onClick={() => go(-1)} aria-label="Foto anterior"><ChevronIcon direction="left" /></button>
+              <button className="modal-arrow next" type="button" onClick={() => go(1)} aria-label="Próxima foto"><ChevronIcon direction="right" /></button>
+              <span className="modal-counter" aria-live="polite">{index + 1} / {count}</span>
+            </>}
+          </div>
+          {count > 1 && <div className="modal-thumbs" role="group" aria-label="Fotos da peça">{photos.map((photo, photoIndex) => <button key={photo} type="button" className={photoIndex === index ? 'active' : ''} aria-label={`Ver foto ${photoIndex + 1}`} aria-current={photoIndex === index} onClick={() => setIndex(photoIndex)}><img src={photo} alt="" loading="lazy" /></button>)}</div>}
+        </div>
+        <div className="modal-info">
+          <span className="product-category">{product.category || 'PRATA 925'}</span>
+          <h2 id="product-modal-title">{product.name}</h2>
+          <p className="modal-material">{material}</p>
+          <p className="modal-price">{money(product.price)}</p>
+          <span className={available ? 'product-status inline' : 'product-status sold-out inline'}>{available ? 'Disponível' : 'Esgotada'}</span>
+          {product.description && <p className="modal-description">{product.description}</p>}
+          <a className="modal-whatsapp" href={whatsappUrl(product)} target="_blank" rel="noreferrer"><WhatsappIcon />{available ? 'Fazer pedido no WhatsApp' : 'Perguntar sobre reposição'}</a>
+          <button className="modal-secondary" type="button" onClick={onClose}>Continuar vendo a coleção</button>
+          {count > 1 && <small className="modal-hint">Use as setas ou deslize para ver todas as fotos.</small>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function Storefront() {
   const [products, setProducts] = useState([])
   const [categoryOptions, setCategoryOptions] = useState([])
@@ -32,6 +127,8 @@ export default function Storefront() {
   const [catalogError, setCatalogError] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [catalogAttempt, setCatalogAttempt] = useState(0)
+  const [selectedProduct, setSelectedProduct] = useState(null)
+  const closeModal = useCallback(() => setSelectedProduct(null), [])
 
   useEffect(() => {
     let alive = true
@@ -74,6 +171,7 @@ export default function Storefront() {
 
   return (
     <div className="storefront">
+      <a className="skip-link" href="#colecao">Pular para a coleção</a>
       <div className="store-topline"><span>PRATA 925 · FEITO PARA ACOMPANHAR VOCÊ</span><a href={whatsappUrl()} target="_blank" rel="noreferrer">Atendimento pelo WhatsApp <ArrowIcon /></a></div>
       <header className="store-header">
         <a className="store-brand" href="#inicio" aria-label="Finesse Joias, início"><img className="brand-logo" src={logoUrl} alt="Finesse — Joias em prata 925" /></a>
@@ -106,15 +204,16 @@ export default function Storefront() {
         <section className="collection-section" id="colecao">
           <div className="section-intro"><div><span className="store-eyebrow">A CURADORIA FINESSE</span><h2>Encontre a sua <em>próxima favorita.</em></h2></div><p>Peças para combinar com quem você é — e com todas as versões que ainda vai descobrir.</p></div>
           <div className="collection-toolbar">
-            <div className="category-tabs" role="group" aria-label="Filtrar por categoria">{['Todos', ...categoryOptions].map((category) => <button key={category} className={activeCategory === category ? 'category-tab active' : 'category-tab'} onClick={() => setActiveCategory(category)}>{category}</button>)}</div>
+            <div className="category-tabs" role="group" aria-label="Filtrar por categoria">{['Todos', ...categoryOptions].map((category) => <button key={category} aria-pressed={activeCategory === category} className={activeCategory === category ? 'category-tab active' : 'category-tab'} onClick={() => setActiveCategory(category)}>{category}</button>)}</div>
             <label className="store-search"><span aria-hidden="true">⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar joias" aria-label="Buscar joias" /></label>
           </div>
 
           {loading ? <div className="catalog-state"><span className="catalog-spinner" />Preparando a coleção para você…</div> : catalogError ? <div className="catalog-state catalog-error"><span>O catálogo está passando por uma atualização.</span><p>Enquanto isso, fale com a gente para conhecer as peças disponíveis.</p><a className="store-button" href={whatsappUrl()} target="_blank" rel="noreferrer">Chamar no WhatsApp <ArrowIcon /></a><button className="catalog-retry" onClick={() => setCatalogAttempt((attempt) => attempt + 1)}>Tentar carregar novamente</button></div> : visibleProducts.length ? <div className="store-product-grid">{visibleProducts.map((product, index) => <article className="store-product" key={product.id}>
-            <a className="store-product-image" href={whatsappUrl(product)} target="_blank" rel="noreferrer" aria-label={`Consultar ${product.name} pelo WhatsApp`}>
+            <button type="button" className="store-product-image" onClick={() => setSelectedProduct(product)} aria-haspopup="dialog" aria-label={`Ver fotos e detalhes de ${product.name}`}>
               {product.imageUrl ? <img src={product.imageUrl} alt={product.name} loading={index > 3 ? 'lazy' : 'eager'} /> : <div className="product-image-fallback"><span>F</span><small>FINESSE · 925</small></div>}
-              <span className={product.currentStock > 0 ? 'product-status' : 'product-status sold-out'}>{product.currentStock > 0 ? 'Disponível' : 'Esgotada'}</span><span className="product-image-arrow"><ArrowIcon /></span>
-            </a>
+              <span className={product.currentStock > 0 ? 'product-status' : 'product-status sold-out'}>{product.currentStock > 0 ? 'Disponível' : 'Esgotada'}</span>
+              {(product.images?.length || 0) > 1 && <span className="product-photo-count">Ver {product.images.length} fotos</span>}<span className="product-image-arrow"><ArrowIcon /></span>
+            </button>
             <div className="store-product-info"><div><span className="product-category">{product.category || 'PRATA 925'}</span><h3>{product.name}</h3></div><strong>{money(product.price)}</strong></div>
             <a className="product-cta" href={whatsappUrl(product)} target="_blank" rel="noreferrer">{product.currentStock > 0 ? 'Consultar pelo WhatsApp' : 'Consultar reposição'} <ArrowIcon /></a>
           </article>)}</div> : <div className="catalog-state">{products.length ? 'Nenhuma joia encontrada. Tente outra busca ou categoria.' : 'Em breve, novidades por aqui.'}</div>}
@@ -125,6 +224,8 @@ export default function Storefront() {
 
         <section className="store-contact"><span className="store-eyebrow">UMA CONVERSA, UMA JOIA, UMA HISTÓRIA</span><h2>Estamos aqui<br />para <em>ajudar você.</em></h2><a className="store-button light" href={whatsappUrl()} target="_blank" rel="noreferrer">Fale com a Finesse <ArrowIcon /></a><span className="contact-note">Atendimento humano, pelo WhatsApp.</span></section>
       </main>
+
+      {selectedProduct && <ProductModal product={selectedProduct} onClose={closeModal} />}
 
       <footer className="store-footer"><a className="footer-brand" href="#inicio">finesse<small>JOIAS · PRATA 925</small></a><span>Feita para você. Feita para durar.</span><span>© {new Date().getFullYear()} FINESSE JOIAS</span></footer>
     </div>
